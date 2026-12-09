@@ -260,17 +260,20 @@ cc_library(
     name = "runtime",
     srcs = ["runtime.cc"],
     # Linker may prune these symbols if they are not explicitly exported.
-    linkopts = [
-        "-Wl,--export-dynamic-symbol='mosaic_gpu_*'",
-        "-Wl,--export-dynamic-symbol='nvshmem_my_pe'",
-        "-Wl,--export-dynamic-symbol='nvshmem_n_pes'",
-        "-Wl,--export-dynamic-symbol='nvshmem_ptr'",
-        "-Wl,--export-dynamic-symbol='nvshmemx_barrier_all_on_stream'",
-        "-Wl,--export-dynamic-symbol='nvshmemx_cumodule_finalize'",
-        "-Wl,--export-dynamic-symbol='nvshmemx_cumodule_init'",
-        "-Wl,--export-dynamic-symbol='nvshmemx_init_status'",
-        "-Wl,--export-dynamic-symbol='nvshmemx_mc_ptr'",
-    ],
+    linkopts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [
+            "-Wl,--export-dynamic-symbol='mosaic_gpu_*'",
+            "-Wl,--export-dynamic-symbol='nvshmem_my_pe'",
+            "-Wl,--export-dynamic-symbol='nvshmem_n_pes'",
+            "-Wl,--export-dynamic-symbol='nvshmem_ptr'",
+            "-Wl,--export-dynamic-symbol='nvshmemx_barrier_all_on_stream'",
+            "-Wl,--export-dynamic-symbol='nvshmemx_cumodule_finalize'",
+            "-Wl,--export-dynamic-symbol='nvshmemx_cumodule_init'",
+            "-Wl,--export-dynamic-symbol='nvshmemx_init_status'",
+            "-Wl,--export-dynamic-symbol='nvshmemx_mc_ptr'",
+        ],
+    }),
     deps = [
         ":launch_config",
         "@local_config_cuda//cuda:cuda_headers",
@@ -488,17 +491,27 @@ nanobind_extension(
 cc_binary(
     name = "libmosaic_gpu_runtime.so",
     srcs = ["runtime.cc"],
-    additional_linker_inputs = [":mosaic_gpu_runtime.lds"],
-    copts = ["-fvisibility=default"],
-    linkopts = [
-        "-Wl,--version-script,$(execpath :mosaic_gpu_runtime.lds)",
-    ],
+    additional_linker_inputs = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [":mosaic_gpu_runtime.lds"],
+    }),
+    copts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": ["-fvisibility=default"],
+    }),
+    linkopts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [
+            "-Wl,--version-script,$(execpath :mosaic_gpu_runtime.lds)",
+        ],
+    }),
     linkshared = 1,
     tags = [
         "manual",
         "no_mac",
         "notap",
     ],
+    win_def_file = ":mosaic_gpu_runtime.def",
     deps = [
         ":launch_config",
         "@local_config_cuda//cuda:cuda_headers",

@@ -85,6 +85,7 @@ PLATFORM_TAGS_DICT = {
     ("Darwin", "x86_64", "none"): ("macosx_11_0", "x86_64"),
     ("Darwin", "arm64", "none"): ("macosx_11_0", "arm64"),
     ("Windows", "AMD64", "none"): ("win", "amd64"),
+    ("Windows", "AMD64", "cuda"): ("win", "amd64"),
 }
 
 _py_deps = {

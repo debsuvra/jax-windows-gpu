@@ -143,10 +143,13 @@ def prepare_cuda_plugin_wheel(
           f"{source_file_prefix}jaxlib/version.py",
       ],
   )
+  plugin_filename = (
+      "xla_cuda_plugin.dll" if build_utils.is_windows() else "xla_cuda_plugin.so"
+  )
   copy_files(
       f"{source_file_prefix}jax_plugins/cuda/pjrt_c_api_gpu_plugin.so",
       dst_dir=plugin_dir,
-      dst_filename="xla_cuda_plugin.so",
+      dst_filename=plugin_filename,
   )
 
 

@@ -140,7 +140,91 @@ def prepare_wheel_cuda(
 
   plugin_dir = wheel_sources_path / f"jax_cuda{cuda_version}_plugin"
   plugin_dir.mkdir(parents=True, exist_ok=True)
-  (plugin_dir / "__init__.py").touch()
+  if build_utils.is_windows():
+    (plugin_dir / "__init__.py").write_text(
+        '''import glob
+import os
+import pathlib
+import sys
+
+_WIN_DLL_DIR_HANDLES = []
+
+
+def _register_windows_cuda_dll_directories():
+  if sys.platform != "win32":
+    return
+  candidates = []
+  explicit = os.environ.get("JAX_CUDA_DLL_DIRECTORIES", "")
+  if explicit:
+    candidates.extend([p for p in explicit.split(os.pathsep) if p])
+
+  # 1. Pip-installed NVIDIA packages in sibling site-packages/nvidia/
+  site_packages = pathlib.Path(__file__).resolve().parent.parent
+  nvidia_root = site_packages / "nvidia"
+  if nvidia_root.is_dir():
+    for sub in (
+        "cu13/bin/x86_64",
+        "cu13/bin",
+        "cudnn/bin/x64",
+        "cudnn/bin",
+        "cuda_runtime/bin",
+        "cublas/bin",
+        "cufft/bin",
+        "cusolver/bin",
+        "cusparse/bin",
+        "cuda_cupti/bin",
+        "cuda_nvrtc/bin",
+        "nvjitlink/bin",
+        "cuda_nvcc/bin",
+    ):
+      p = nvidia_root / sub
+      if p.is_dir():
+        candidates.append(str(p))
+
+  # 2. Local CUDA / cuDNN toolkit env vars
+  for env_var in ("LOCAL_CUDA_PATH", "CUDA_PATH", "CUDA_TOOLKIT_PATH"):
+    root = os.environ.get(env_var)
+    if root and os.path.isdir(root):
+      for sub in ("bin/x64", "bin", "lib/x64", "lib", "extras/CUPTI/lib64"):
+        p = os.path.join(root, sub)
+        if os.path.isdir(p):
+          candidates.append(p)
+  for env_var in ("LOCAL_CUDNN_PATH", "CUDNN_PATH"):
+    root = os.environ.get(env_var)
+    if root and os.path.isdir(root):
+      for pattern in ("bin/x64", "bin/*/x64", "bin", "lib/x64"):
+        for p in sorted(glob.glob(os.path.join(root, pattern)), reverse=True):
+          if os.path.isdir(p):
+            candidates.append(p)
+
+  seen = set()
+  existing_path = os.environ.get("PATH", "")
+  path_parts = [p for p in existing_path.split(os.pathsep) if p]
+  path_norm = {os.path.normcase(os.path.abspath(p)) for p in path_parts}
+  added_to_path = []
+  for d in candidates:
+    norm = os.path.normcase(os.path.abspath(d))
+    if norm in seen or not os.path.isdir(d):
+      continue
+    seen.add(norm)
+    if hasattr(os, "add_dll_directory"):
+      try:
+        _WIN_DLL_DIR_HANDLES.append(os.add_dll_directory(d))
+      except OSError:
+        pass
+    if norm not in path_norm:
+      added_to_path.append(d)
+      path_norm.add(norm)
+  if added_to_path:
+    os.environ["PATH"] = os.pathsep.join(added_to_path + path_parts)
+
+
+_register_windows_cuda_dll_directories()
+''',
+        encoding="utf-8",
+    )
+  else:
+    (plugin_dir / "__init__.py").touch()
   copy_files(
       dst_dir=plugin_dir,
       src_files=[

@@ -36,13 +36,19 @@ exports_files([
 
 cc_binary(
     name = "pjrt_c_api_gpu_plugin.so",
-    linkopts = [
-        "-Wl,--version-script,$(location :gpu_version_script.lds)",
-        "-Wl,--no-undefined",
-    ],
+    linkopts = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [
+            "-Wl,--version-script,$(location :gpu_version_script.lds)",
+            "-Wl,--no-undefined",
+        ],
+    }),
     linkshared = True,
-    deps = [
-        ":gpu_version_script.lds",
+    win_def_file = ":gpu_plugin.def",
+    deps = select({
+        "@platforms//os:windows": [],
+        "//conditions:default": [":gpu_version_script.lds"],
+    }) + [
         "//jaxlib/mosaic/gpu:custom_call",
         "//jaxlib/thunky:thunky_support",
         "@xla//xla/pjrt/c:pjrt_c_api_gpu",

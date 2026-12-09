@@ -53,6 +53,19 @@ class BinaryDistribution(Distribution):
   def has_ext_modules(self):
     return True
 
+def _allow_win32(req):
+  return req.replace(
+      'sys_platform == "linux"',
+      '(sys_platform == "linux" or sys_platform == "win32")',
+  )
+
+
+def _linux_only(req):
+  if ';' in req:
+    return req
+  return f'{req}; sys_platform == "linux"'
+
+
 setup(
     name=project_name,
     version=__version__,
@@ -67,15 +80,15 @@ setup(
     install_requires=[f"jax-cuda{cuda_version}-pjrt=={__version__}"],
     extras_require={
       'with-cuda': [
-          f"nvidia-cublas{cuda_wheel_suffix}{nvidia_cublas_version}",
-          f"nvidia-cuda-cupti{cuda_wheel_suffix}{nvidia_cuda_cupti_version}",
-          f"nvidia-cuda-nvcc{cuda_wheel_suffix}{nvidia_cuda_nvcc_version}",
-          f"nvidia-cuda-runtime{cuda_wheel_suffix}{nvidia_cuda_runtime_version}",
-          f"nvidia-cudnn-cu{cuda_version}{nvidia_cudnn_version}",
-          f"nvidia-cufft{cuda_wheel_suffix}{nvidia_cufft_version}",
-          f"nvidia-cusolver{cuda_wheel_suffix}{nvidia_cusolver_version}",
-          f"nvidia-cusparse{cuda_wheel_suffix}{nvidia_cusparse_version}",
-          f"nvidia-nccl-cu{cuda_version}{nvidia_nccl_version}",
+          _allow_win32(f"nvidia-cublas{cuda_wheel_suffix}{nvidia_cublas_version}"),
+          _allow_win32(f"nvidia-cuda-cupti{cuda_wheel_suffix}{nvidia_cuda_cupti_version}"),
+          _allow_win32(f"nvidia-cuda-nvcc{cuda_wheel_suffix}{nvidia_cuda_nvcc_version}"),
+          _allow_win32(f"nvidia-cuda-runtime{cuda_wheel_suffix}{nvidia_cuda_runtime_version}"),
+          _allow_win32(f"nvidia-cudnn-cu{cuda_version}{nvidia_cudnn_version}"),
+          _allow_win32(f"nvidia-cufft{cuda_wheel_suffix}{nvidia_cufft_version}"),
+          _allow_win32(f"nvidia-cusolver{cuda_wheel_suffix}{nvidia_cusolver_version}"),
+          _allow_win32(f"nvidia-cusparse{cuda_wheel_suffix}{nvidia_cusparse_version}"),
+          _linux_only(f"nvidia-nccl-cu{cuda_version}{nvidia_nccl_version}"),
           # nvjitlink is not a direct dependency of JAX, but it is a transitive
           # dependency via, for example, cuSOLVER. NVIDIA's cuSOLVER packages
           # do not have a version constraint on their dependencies, so the
@@ -83,12 +96,12 @@ setup(
           # problems (https://github.com/jax-ml/jax/issues/18027#issuecomment-1756305196)
           # Until NVIDIA add version constraints, add a version constraint
           # here.
-          f"nvidia-nvjitlink{cuda_wheel_suffix}{nvidia_nvjitlink_version}",
+          _allow_win32(f"nvidia-nvjitlink{cuda_wheel_suffix}{nvidia_nvjitlink_version}"),
           # nvrtc is a transitive and undeclared dep of cudnn.
-          f"nvidia-cuda-nvrtc{cuda_wheel_suffix}{nvidia_cuda_nvrtc_version}",
+          _allow_win32(f"nvidia-cuda-nvrtc{cuda_wheel_suffix}{nvidia_cuda_nvrtc_version}"),
           # NVSHMEM is used by Mosaic GPU collectives and can be used by XLA to
           # speed up collectives too.
-          f"nvidia-nvshmem-cu{cuda_version}{nvidia_nvshmem_version}",
+          _linux_only(f"nvidia-nvshmem-cu{cuda_version}{nvidia_nvshmem_version}"),
       ] + (["nvidia-nvvm"] if cuda_version == 13 else []),
     },
     url="https://github.com/jax-ml/jax",

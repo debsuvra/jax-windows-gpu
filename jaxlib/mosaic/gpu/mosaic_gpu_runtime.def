@@ -1,0 +1,4 @@
+EXPORTS
+  mosaic_gpu_init_tma_desc
+  mosaic_gpu_init_tma_im2col_desc
+  mosaic_gpu_build_kernel_spec

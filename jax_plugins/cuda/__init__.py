@@ -14,10 +14,12 @@
 
 import ctypes
 import functools
+import glob
 import importlib
 import logging
 import os
 import pathlib
+import sys
 import traceback
 from typing import Any
 
@@ -26,6 +28,9 @@ import jax._src.xla_bridge as xb
 
 cuda_plugin_extension = None
 cuda_versions = None
+_WIN_DLL_DIR_HANDLES = []
+_KEEPALIVE_LIBS = []
+_PJRT_C_API_CAPSULE_NAME = ctypes.create_string_buffer(b'pjrt_c_api')
 
 def _import_extensions():
   global cuda_plugin_extension
@@ -51,11 +56,17 @@ logger = logging.getLogger(__name__)
 
 
 def _get_library_path():
-  installed_path = (
-      pathlib.Path(__file__).resolve().parent / 'xla_cuda_plugin.so'
+  plugin_names = (
+      ('xla_cuda_plugin.dll', 'xla_cuda_plugin.so')
+      if sys.platform == 'win32'
+      else ('xla_cuda_plugin.so',)
   )
-  if installed_path.exists():
-    return installed_path
+  parent_dir = pathlib.Path(__file__).resolve().parent
+  for plugin_name in plugin_names:
+    installed_path = parent_dir / plugin_name
+    if installed_path.exists():
+      return installed_path
+  installed_path = parent_dir / plugin_names[0]
 
   local_path = os.path.join(
       os.path.dirname(__file__), 'pjrt_c_api_gpu_plugin.so'
@@ -116,12 +127,85 @@ def _load(module, libraries):
     # raise ExceptionGroup(f"Unable to load CUDA library {lib}", excs)  # noqa: F821
 
 
+def _register_windows_cuda_dll_directories():
+  if sys.platform != "win32":
+    return
+  candidates = []
+  explicit = os.environ.get("JAX_CUDA_DLL_DIRECTORIES", "")
+  if explicit:
+    candidates.extend([p for p in explicit.split(os.pathsep) if p])
+
+  # 1. Pip-installed NVIDIA packages in sibling site-packages/nvidia/
+  plugin_dir = pathlib.Path(__file__).resolve().parent
+  for ancestor in (plugin_dir.parent.parent, plugin_dir.parent):
+    nvidia_root = ancestor / "nvidia"
+    if nvidia_root.is_dir():
+      for sub in (
+          "cu13/bin/x86_64",
+          "cu13/bin",
+          "cudnn/bin/x64",
+          "cudnn/bin",
+          "cuda_runtime/bin",
+          "cublas/bin",
+          "cufft/bin",
+          "cusolver/bin",
+          "cusparse/bin",
+          "cuda_cupti/bin",
+          "cuda_nvrtc/bin",
+          "nvjitlink/bin",
+          "cuda_nvcc/bin",
+      ):
+        p = nvidia_root / sub
+        if p.is_dir():
+          candidates.append(str(p))
+
+  # 2. Local CUDA / cuDNN toolkit env vars
+  for env_var in ("LOCAL_CUDA_PATH", "CUDA_PATH", "CUDA_TOOLKIT_PATH"):
+    root = os.environ.get(env_var)
+    if root and os.path.isdir(root):
+      for sub in ("bin/x64", "bin", "lib/x64", "lib", "extras/CUPTI/lib64"):
+        p = os.path.join(root, sub)
+        if os.path.isdir(p):
+          candidates.append(p)
+  for env_var in ("LOCAL_CUDNN_PATH", "CUDNN_PATH"):
+    root = os.environ.get(env_var)
+    if root and os.path.isdir(root):
+      for pattern in ("bin/x64", "bin/*/x64", "bin", "lib/x64"):
+        for p in sorted(glob.glob(os.path.join(root, pattern)), reverse=True):
+          if os.path.isdir(p):
+            candidates.append(p)
+
+  seen = set()
+  existing_path = os.environ.get("PATH", "")
+  path_parts = [p for p in existing_path.split(os.pathsep) if p]
+  path_norm = {os.path.normcase(os.path.abspath(p)) for p in path_parts}
+  added_to_path = []
+  for d in candidates:
+    norm = os.path.normcase(os.path.abspath(d))
+    if norm in seen or not os.path.isdir(d):
+      continue
+    seen.add(norm)
+    if hasattr(os, "add_dll_directory"):
+      try:
+        _WIN_DLL_DIR_HANDLES.append(os.add_dll_directory(d))
+      except OSError:
+        pass
+    if norm not in path_norm:
+      added_to_path.append(d)
+      path_norm.add(norm)
+  if added_to_path:
+    os.environ["PATH"] = os.pathsep.join(added_to_path + path_parts)
+
+
 def _load_nvidia_libraries():
   """Attempts to load NVIDIA's libraries.
 
   We prefer the Python packages, if present. If not, we fall back to loading
   them from LD_LIBRARY_PATH. By loading the libraries here, later lookups will
   find these copies."""
+  if sys.platform == "win32":
+    _register_windows_cuda_dll_directories()
+    return
   _load("cuda_runtime", ["libcudart.so.12"])
   _load("cu13", ["libcudart.so.13"])
   # cuda_nvrtc isn't directly a dependency of JAX, but CUDNN appears to need it
@@ -369,9 +453,68 @@ def initialize():
     _check_cuda_versions(raise_on_first_error = True)
 
   options = xla_client.generate_pjrt_gpu_plugin_options()
-  c_api = xb.register_plugin(
-      'cuda', priority=500, library_path=str(path), options=options
-  )
+  if sys.platform == 'win32':
+    # Stock PyPI jax._src.hardware_utils.has_visible_nvidia_gpu() checks
+    # Linux /dev/nvidia* device paths and returns False on native Windows,
+    # causing xla_bridge.backends() to skip 'cuda'. Override it so stock PyPI
+    # jax discovers the Windows CUDA backend automatically.
+    try:
+      from jax._src import hardware_utils as _hw_utils
+      def _win_has_visible_nvidia_gpu() -> bool:
+        if cuda_versions is not None:
+          try:
+            return cuda_versions.cuda_device_count() > 0
+          except Exception:
+            pass
+        try:
+          ctypes.WinDLL('nvcuda.dll')
+          return True
+        except OSError:
+          return False
+      _hw_utils.has_visible_nvidia_gpu = _win_has_visible_nvidia_gpu
+    except Exception:
+      logger.debug(
+          'Could not patch hardware_utils.has_visible_nvidia_gpu on Windows',
+          exc_info=True,
+      )
+
+    # Stock PyPI jaxlib on Windows does not implement pjrt::LoadPjrtPlugin
+    # (dlopen), so load the PJRT plugin DLL via ctypes and pass the
+    # PJRT_Api* PyCapsule directly to register_plugin(c_api=...).
+    lib = ctypes.CDLL(str(path))
+    _KEEPALIVE_LIBS.append(lib)
+    get_pjrt_api = lib.GetPjrtApi
+    get_pjrt_api.restype = ctypes.c_void_p
+    get_pjrt_api.argtypes = []
+    api_ptr = get_pjrt_api()
+    if not api_ptr:
+      raise RuntimeError(f'GetPjrtApi() returned null from {path}')
+    pycapsule_new = ctypes.pythonapi.PyCapsule_New
+    pycapsule_new.restype = ctypes.py_object
+    pycapsule_new.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_char_p,
+        ctypes.c_void_p,
+    ]
+    c_api = pycapsule_new(
+        ctypes.c_void_p(api_ptr),
+        _PJRT_C_API_CAPSULE_NAME,
+        None,
+    )
+    c_api = xb.register_plugin(
+        'cuda', priority=500, c_api=c_api, options=options
+    )
+    try:
+      from jax._src.lib import _profiler
+      _profiler.register_plugin_profiler(c_api)
+    except Exception:
+      logger.debug(
+          'Could not register CUDA plugin profiler on Windows', exc_info=True
+      )
+  else:
+    c_api = xb.register_plugin(
+        'cuda', priority=500, library_path=str(path), options=options
+    )
 
   if cuda_plugin_extension:
     xla_client.register_custom_type_handler(

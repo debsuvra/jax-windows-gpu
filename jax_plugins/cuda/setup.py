@@ -14,6 +14,7 @@
 
 import importlib
 import os
+import sys
 from setuptools import setup, find_namespace_packages
 
 __version__ = None
@@ -56,7 +57,9 @@ setup(
         "Programming Language :: Python :: Free Threading :: 3 - Stable",
     ],
     package_data={
-        package_name: ["xla_cuda_plugin.so"],
+        package_name: [
+            "xla_cuda_plugin.dll" if sys.platform == "win32" else "xla_cuda_plugin.so",
+        ],
     },
     zip_safe=False,
     entry_points={

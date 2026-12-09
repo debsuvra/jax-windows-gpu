@@ -26,6 +26,10 @@ bazel_dep(name = "rules_ml_toolchain")
 archive_override(
     module_name = "rules_ml_toolchain",
     integrity = "sha256-P7BJQ3ExN21wEg+hITdln+PCAFJPiFe9QibjC+1ZXKc=",
+    patch_strip = 1,
+    patches = [
+        "//third_party/rules_ml_toolchain:windows_cuda.patch",
+    ],
     strip_prefix = "rules_ml_toolchain-cd8176c0dd2ff1f2f8cf3fc8e098e2577d227235",
     urls = ["https://github.com/google-ml-infra/rules_ml_toolchain/archive/cd8176c0dd2ff1f2f8cf3fc8e098e2577d227235.tar.gz"],
 )
@@ -37,6 +41,7 @@ archive_override(
     patch_strip = 1,
     patches = [
         "//third_party:xla/wsl_vmm_large_allocations.patch",
+        "//third_party:xla/windows_cuda.patch",
     ],
     strip_prefix = "xla-97b8433b3ed82b78b742f751d2c7f510e5d78d25",
     urls = ["https://github.com/openxla/xla/archive/97b8433b3ed82b78b742f751d2c7f510e5d78d25.tar.gz"],
@@ -144,6 +149,7 @@ single_version_override(
     patches = [
         "//third_party/absl:btree.patch",
         "//third_party/absl:raw_hash_set.patch",
+        "//third_party/absl:nvcc_msvc.patch",
     ],
     version = "20260526.0",
 )

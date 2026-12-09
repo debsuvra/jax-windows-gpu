@@ -588,6 +588,54 @@ common:rbe_cross_compile_linux_aarch64 --test_env=OMP_NUM_THREADS=8
 common:debug_symbols --strip=never --per_file_copt="xla/pjrt|xla/python@-g3"
 common:debug --config=debug_symbols -c fastbuild
 
+# Native Windows CUDA build: Hybrid clang-cl (host C/C++) + nvcc/cl.exe (CUDA).
+# Uses CUDA_PATH / CUDNN_PATH (or LOCAL_CUDA_PATH / LOCAL_CUDNN_PATH) and
+# auto-detects LLVM/clang-cl. Customize CPU/GPU/RAM flags in .bazelrc.user.
+common:win_cuda_clang --config=clang
+common:win_cuda_clang --@local_config_cuda//:enable_cuda
+common:win_cuda_clang --@local_config_cuda//cuda:include_cuda_libs=true
+common:win_cuda_clang --@local_config_cuda//cuda:override_include_cuda_libs=true
+common:win_cuda_clang --@local_config_cuda//:cuda_compiler=nvcc
+common:win_cuda_clang --config=nonccl
+common:win_cuda_clang --dynamic_mode=off
+common:win_cuda_clang --repo_env=TF_NEED_CUDA="1"
+common:win_cuda_clang --repo_env=TF_NCCL_USE_STUB="1"
+common:win_cuda_clang --repo_env=CUDA_NVCC="1"
+common:win_cuda_clang --repo_env=TF_WIN_CUDA_CLANG="1"
+common:win_cuda_clang --crosstool_top=@local_config_cuda//crosstool:toolchain
+common:win_cuda_clang --host_crosstool_top=@local_config_cuda//crosstool:toolchain
+common:win_cuda_clang --extra_toolchains=@local_config_cuda//crosstool:toolchain-windows-x86_64-clang-cl
+common:win_cuda_clang --extra_toolchains=@local_config_cuda//crosstool:toolchain-windows-x86_64
+common:win_cuda_clang --compiler=clang-cl
+common:win_cuda_clang --linkopt=/FORCE:MULTIPLE
+common:win_cuda_clang --host_linkopt=/FORCE:MULTIPLE
+common:win_cuda_clang --linkopt=/demangle:no
+common:win_cuda_clang --host_linkopt=/demangle:no
+common:win_cuda_clang --linkopt=/errorlimit:0
+common:win_cuda_clang --host_linkopt=/errorlimit:0
+common:win_cuda_clang --action_env=PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC;.PY;.PYW
+common:win_cuda_clang --define=protobuf_allow_msvc=true
+common:win_cuda_clang --define=xnn_enable_avx512vnnigfni=false
+common:win_cuda_clang --define=xnn_enable_avx512vnni=false
+common:win_cuda_clang --define=xnn_enable_avx512skx=false
+common:win_cuda_clang --build_python_zip=false
+common:win_cuda_clang --per_file_copt=external/[^/]*(triton|cuda_tile|tensor_ir)/.*[.]cpp$@/std:c++20
+common:win_cuda_clang --per_file_copt=.*(rmm|raft|select_k).*@-nvcc_options=pre-include=iso646.h
+common:win_cuda_clang --verbose_failures=true
+
+# Portable multi-GPU release wheel profile: x86-64-v3 (AVX2 + FMA) host C++ and
+# native SASS for Turing through Blackwell plus forward-compatible PTX.
+common:win_cuda_clang_release --config=win_cuda_clang
+common:win_cuda_clang_release --repo_env=ML_WHEEL_TYPE="release"
+common:win_cuda_clang_release --repo_env=HERMETIC_CUDA_COMPUTE_CAPABILITIES="sm_75,sm_80,sm_86,sm_89,sm_90,compute_120"
+common:win_cuda_clang_release --copt=/clang:-march=x86-64-v3
+common:win_cuda_clang_release --copt=/clang:-mtune=generic
+common:win_cuda_clang_release --host_copt=/clang:-march=x86-64-v3
+common:win_cuda_clang_release --host_copt=/clang:-mtune=generic
+common:win_cuda_clang_release --linkopt=/DEBUG:NONE
+common:win_cuda_clang_release --host_linkopt=/DEBUG:NONE
+common:win_cuda_clang_release --copt=-nvcc_options=compress-mode=size
+
 # Load `.jax_configure.bazelrc` file written by build.py
 try-import %workspace%/.jax_configure.bazelrc
 

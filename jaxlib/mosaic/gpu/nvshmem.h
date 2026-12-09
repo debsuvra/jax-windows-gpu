@@ -16,7 +16,9 @@ limitations under the License.
 #ifndef JAXLIB_MOSAIC_GPU_COMM_H_
 #define JAXLIB_MOSAIC_GPU_COMM_H_
 
+#if !defined(_WIN32)
 #include <dlfcn.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -30,11 +32,13 @@ limitations under the License.
 namespace mosaic {
 namespace gpu {
 
+#if !defined(_WIN32)
 #define NVSHMEM_SET_FN(FnName)                                          \
   FnName = reinterpret_cast<decltype(FnName)>(dlsym(library, #FnName)); \
   if (!FnName) {                                                        \
     fprintf(stderr, #FnName " not available in this library.");         \
   }
+#endif
 
 class NvshmemApi {
  public:
@@ -74,6 +78,13 @@ class NvshmemApi {
 
  private:
   NvshmemApi() {
+#if defined(_WIN32)
+    nvshmemx_barrier_all_on_stream = nullptr;
+    nvshmemx_cumodule_finalize = nullptr;
+    nvshmemx_cumodule_init = nullptr;
+    nvshmemx_init_status = nullptr;
+    nvshmem_n_pes = nullptr;
+#else
     const char* env_value = getenv("MOSAIC_GPU_NVSHMEM_SO_PATH");
     const char* libnvshmem_path =
         env_value && *env_value != 0 ? env_value : nullptr;
@@ -88,6 +99,7 @@ class NvshmemApi {
     NVSHMEM_SET_FN(nvshmemx_cumodule_init)
     NVSHMEM_SET_FN(nvshmemx_init_status)
     NVSHMEM_SET_FN(nvshmem_n_pes);
+#endif
   }
 
   int (*nvshmemx_barrier_all_on_stream)(cudaStream_t);

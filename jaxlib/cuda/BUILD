@@ -69,7 +69,10 @@ cc_library(
         "@xla//xla/tsl/cuda:cupti",
         "@xla//xla/tsl/cuda:cusolver",
         "@xla//xla/tsl/cuda:cusparse",
-    ],
+    ] + select({
+        "@platforms//os:windows": ["@tsl//tsl/platform:dso_loader"],
+        "//conditions:default": [],
+    }),
 )
 
 cuda_library(
@@ -689,7 +692,10 @@ cc_library(
         "@xla//xla/tsl/cuda:cufft",
         "@xla//xla/tsl/cuda:cusolver",
         "@xla//xla/tsl/cuda:cusparse",
-    ],
+    ] + select({
+        "@platforms//os:windows": ["@tsl//tsl/platform:dso_loader"],
+        "//conditions:default": [],
+    }),
 )
 
 nanobind_extension(
@@ -720,7 +726,10 @@ nanobind_extension(
         "@xla//xla/tsl/cuda:cupti",
         "@xla//xla/tsl/cuda:cusolver",
         "@xla//xla/tsl/cuda:cusparse",
-    ],
+    ] + select({
+        "@platforms//os:windows": ["@tsl//tsl/platform:dso_loader"],
+        "//conditions:default": [],
+    }),
 )
 
 py_library(

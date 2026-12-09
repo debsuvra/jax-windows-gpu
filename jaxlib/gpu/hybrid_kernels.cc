@@ -15,7 +15,12 @@ limitations under the License.
 
 #include "jaxlib/gpu/hybrid_kernels.h"
 
+#if defined(_WIN32)
+#include <windows.h>
+#undef ERROR
+#else
 #include <dlfcn.h>
+#endif
 
 #include <algorithm>
 #include <cstddef>
@@ -150,13 +155,22 @@ struct MagmaGeqp3<ffi::C128> {
 
 MagmaLookup::~MagmaLookup() {
   if (initialized_) {
+#if defined(_WIN32)
+    void* magma_finalize = reinterpret_cast<void*>(
+        GetProcAddress(static_cast<HMODULE>(handle_), "magma_finalize"));
+#else
     void* magma_finalize = dlsym(handle_, "magma_finalize");
+#endif
     if (magma_finalize != nullptr) {
       reinterpret_cast<void (*)()>(magma_finalize)();
     }
   }
   if (handle_ != nullptr) {
+#if defined(_WIN32)
+    FreeLibrary(static_cast<HMODULE>(handle_));
+#else
     dlclose(handle_);
+#endif
   }
 }
 
@@ -167,14 +181,27 @@ absl::StatusOr<void*> MagmaLookup::FindMagmaInit() {
   if (magma_lib_path != nullptr) {
     paths.push_back(magma_lib_path);
   } else {
+#if defined(_WIN32)
+    paths.push_back("magma.dll");
+    paths.push_back("libmagma.dll");
+#else
     paths.push_back("libmagma.so.2");
     paths.push_back("libmagma.so");
     paths.push_back(nullptr);
+#endif
   }
   for (const auto& path : paths) {
+#if defined(_WIN32)
+    handle_ = path != nullptr ? static_cast<void*>(LoadLibraryA(path))
+                              : static_cast<void*>(GetModuleHandleA(nullptr));
+    if (handle_ != nullptr) {
+      magma_init = reinterpret_cast<void*>(
+          GetProcAddress(static_cast<HMODULE>(handle_), "magma_init"));
+#else
     handle_ = dlopen(path, RTLD_LAZY);
     if (handle_ != nullptr) {
       magma_init = dlsym(handle_, "magma_init");
+#endif
       if (magma_init != nullptr) {
         if (path != nullptr) {
           lib_path_ = std::string(path);
@@ -216,7 +243,12 @@ absl::StatusOr<void*> MagmaLookup::Find(const char name[]) {
   auto it = symbols_.find(name);
   if (it != symbols_.end()) return it->second;
 
+#if defined(_WIN32)
+  void* symbol = reinterpret_cast<void*>(
+      GetProcAddress(static_cast<HMODULE>(handle_), name));
+#else
   void* symbol = dlsym(handle_, name);
+#endif
   if (symbol == nullptr) {
     if (lib_path_.has_value()) {
       return absl::InternalError(absl::StrFormat(
