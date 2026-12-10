@@ -1,6 +1,6 @@
 # Building JAX `v0.12.1` CUDA 13 Plugins Natively on Windows 11 with Hybrid `clang-cl` + `nvcc`
 
-Official JAX releases support Linux x86_64/aarch64 for CUDA GPUs and direct Windows users to WSL2. However, native Windows CUDA 13 execution is completely achievable — directly as **drop-in GPU wheels for unmodified stock PyPI `jax==0.12.1` + `jaxlib==0.12.1`** — supporting **CUDA 13.0–13.5**, **cuDNN 9.12–9.29**, **XLA GPU JIT** (`ptxas.exe` + `libdevice.10.bc`), **RAPIDS RAFT/RMM GPU Top-K**, **Blackwell (`sm_120` / PTX `compute_120`)**, **Python 3.13**, and **LLVM 22 `clang-cl`** host optimization.
+Official JAX releases support Linux x86_64/aarch64 for CUDA GPUs and direct Windows users to WSL2. However, native Windows CUDA 13 execution is completely achievable — directly as **drop-in GPU wheels for unmodified stock PyPI `jax==0.12.1` + `jaxlib==0.12.1`** — supporting **CUDA 13.0–13.5**, **cuDNN 9.12–9.29**, **XLA GPU JIT** (`ptxas.exe` + `libdevice.10.bc`), **RAPIDS RAFT/RMM GPU Top-K**, **Blackwell (`sm_120` / PTX `compute_120`)**, **Python 3.12–3.14**, and **LLVM 22 `clang-cl`** host optimization.
 
 This guide documents:
 1. Setting up the Windows 11 + Visual Studio + `C:\tf` portable toolchain.
@@ -22,7 +22,7 @@ This guide documents:
 | **cuDNN Versions Tested** | Baseline `9.12.0` (`cuda13`), Workstation `9.28.1` (`cuda13`), & PyPI `9.29.0.40` |
 | **Host Compiler / Linker** | LLVM `22.1.4` (`clang-cl`, `lld-link`, `llvm-lib`) |
 | **CUDA Host Compiler (`-ccbin`)** | Visual Studio 2022 Build Tools `17.14.45` (`MSVC 14.44.35207`, Windows SDK `10.0.26100.0`) |
-| **Build System / Python** | Bazel `9.3.1` (per `.bazelversion`), CPython `3.13.15` (`cp313-win_amd64`) |
+| **Build System / Python** | Bazel `9.3.1` (per `.bazelversion`), CPython `3.12.13` / `3.13.15` / `3.14.7` (`cp312` / `cp313` / `cp314-win_amd64`) |
 
 ### Windows vs. Linux Feature Parity (Single-GPU Focus)
 
@@ -77,7 +77,7 @@ On Windows, `nvcc` requires MSVC `cl.exe` as its host compiler (`-ccbin`), while
    - Standard install providing `C:\Program Files\Git\usr\bin\bash.exe` and GNU tools for Bazel genrules and patching.
 4. **NVIDIA GPU Driver:**
    - Must support the target CUDA runtime (`nvidia-smi` reporting CUDA `13.0`+; RTX 5090 tested on driver `621.47`).
-5. **CPython `3.13.x` & `uv` (recommended):**
+5. **CPython `3.12`–`3.14` & `uv` (recommended):**
    - Avoid the Windows Store `WindowsApps\python.exe` stub when building or running Bazel genrules (always prepend your venv `Scripts` dir and provide a `python3.exe` copy if needed).
 6. **Hardware headroom:**
    - **Disk:** ~100 GB free on an NVMe SSD (`--output_user_root="C:/tf/bazel_jax"`, downloads, and repo).
@@ -87,7 +87,7 @@ On Windows, `nvcc` requires MSVC `cl.exe` as its host compiler (`-ccbin`), while
 
 ## Step 2: Set Up the Portable Toolchain (`C:\tf`)
 
-You can build against either **baseline CUDA `13.0.0` + cuDNN `9.12.0`** (recommended for **portable release wheels** compatible with PyPI `nvidia-*` `>=13.0.48` and local toolkits `13.0`–`13.5+`) or **CUDA `13.5.0` + cuDNN `9.28.1`** (for **workstation-tuned builds**). Both share LLVM `22.1.4`, Bazelisk, and the Python `3.13` build venv.
+You can build against either **baseline CUDA `13.0.0` + cuDNN `9.12.0`** (recommended for **portable release wheels** compatible with PyPI `nvidia-*` `>=13.0.48` and local toolkits `13.0`–`13.5+`) or **CUDA `13.5.0` + cuDNN `9.28.1`** (for **workstation-tuned builds**). Both share LLVM `22.1.4`, Bazelisk, and the Python `3.13` build driver venv (while Bazel's hermetic `HERMETIC_PYTHON_VERSION` flag selects `3.12`, `3.13`, or `3.14` for the output wheel).
 
 > [!IMPORTANT]
 > Always use a short, space-free `--output_user_root` such as `C:/tf/bazel_jax` so Bazel external repository paths and response files stay well within Windows limits.
@@ -204,8 +204,8 @@ Copy-Item -Force "$VenvDir\Scripts\python.exe" "$VenvDir\Scripts\python3.exe"
 ## Step 3: Clone & Checkout Branch
 
 ```powershell
-git clone --branch v0.12.1-win-cuda https://github.com/<your-fork>/jax.git C:\Users\debsuvra\repos\jax
-cd C:\Users\debsuvra\repos\jax
+git clone --branch v0.12.1-win-cuda https://github.com/debsuvra/jax-windows-gpu.git C:\repos\jax
+cd C:\repos\jax
 ```
 
 (Built on top of JAX `v0.12.1`, base commit `f89b64d60e936e8612f15d8d5dd0c0003d5007fb`.)
@@ -214,7 +214,7 @@ cd C:\Users\debsuvra\repos\jax
 
 ## Step 4: Choose Build Profile (Portable Release vs. Workstation)
 
-Tracked [.bazelrc](file:///c:/Users/debsuvra/repos/jax/.bazelrc) defines two Windows CUDA profiles:
+Tracked [.bazelrc](.bazelrc) defines two Windows CUDA profiles:
 
 ### Option A: Portable Multi-GPU Release Wheels (`--config=win_cuda_clang_release`)
 
@@ -282,6 +282,8 @@ $env:PATH            = "C:\tf\bin;C:\tf\venv313\Scripts;C:\Program Files\Git\usr
     //jaxlib/tools:jax_cuda13_pjrt_wheel //jaxlib/tools:jax_cuda13_plugin_wheel
 ```
 
+*(Because `jax_cuda13_pjrt` is `py3-none-win_amd64` and Python-version-independent, you only need to build `//jaxlib/tools:jax_cuda13_pjrt_wheel` once. For Python `3.12` or `3.14` plugin wheels, re-run with `--repo_env=HERMETIC_PYTHON_VERSION="3.12"` or `"3.14"` targeting `//jaxlib/tools:jax_cuda13_plugin_wheel` — Bazel reuses the cached XLA/LLVM build.)*
+
 ### Workstation Build Command (using `.bazelrc.user`)
 
 With the same environment variables set above:
@@ -294,12 +296,14 @@ With the same environment variables set above:
 
 ### Build Outputs & Archiving
 
-Bazel emits both wheels into `bazel-bin\jaxlib\tools\dist\`:
+Bazel emits the wheels into `bazel-bin\jaxlib\tools\dist\`:
 
 | Wheel | Portable `0.12.1` Size | SHA256 |
 | :--- | :---: | :--- |
-| `jax_cuda13_pjrt-0.12.1-py3-none-win_amd64.whl` | `106,673,633` bytes (~101.7 MiB) | `115BA56AD15B48EE5DA6E857AF1ADF2CDB19A9FE5ED67D8F62AF3B1313374A54` |
-| `jax_cuda13_plugin-0.12.1-cp313-cp313-win_amd64.whl` | `7,207,457` bytes (~6.87 MiB) | `939F78FA3F877E60C30E3C902E91B3CE6AEBA201DAB188EEEFB4409B87185F43` |
+| `jax_cuda13_pjrt-0.12.1-py3-none-win_amd64.whl` | `106,673,633` bytes (~101.7 MiB) | `115ba56ad15b48ee5da6e857af1adf2cdb19a9fe5ed67d8f62af3b1313374a54` |
+| `jax_cuda13_plugin-0.12.1-cp312-cp312-win_amd64.whl` | `7,207,433` bytes (~6.87 MiB) | `1363b2f3237694fa3cfb7bb3eb88fc50cc53eee8f24e469bba1f5792612d3948` |
+| `jax_cuda13_plugin-0.12.1-cp313-cp313-win_amd64.whl` | `7,207,457` bytes (~6.87 MiB) | `939f78fa3f877e60c30e3c902e91b3ce6aeba201dab188eeefb4409b87185f43` |
+| `jax_cuda13_plugin-0.12.1-cp314-cp314-win_amd64.whl` | `7,408,505` bytes (~7.07 MiB) | `fbddda8a9f86366ee8f4bbc6dc2e4ca0da23fb276c3c36f8d0a152cb815a0e98` |
 
 *(For comparison, the single-arch `compute_120` + `znver5` workstation wheels were `89,266,024` bytes for `jax_cuda13_pjrt-0.12.1.dev0+selfbuilt` and `6,905,855` bytes for `jax_cuda13_plugin-0.12.1.dev0+selfbuilt`.)*
 
@@ -309,7 +313,7 @@ Copy the built release wheels to a permanent folder so subsequent `bazel` invoca
 New-Item -ItemType Directory -Force -Path "C:\tf\dist\jax-0.12.1-win-cuda13" | Out-Null
 Copy-Item -Force `
     "bazel-bin\jaxlib\tools\dist\jax_cuda13_pjrt-0.12.1-py3-none-win_amd64.whl", `
-    "bazel-bin\jaxlib\tools\dist\jax_cuda13_plugin-0.12.1-cp313-cp313-win_amd64.whl" `
+    "bazel-bin\jaxlib\tools\dist\jax_cuda13_plugin-0.12.1-cp31*-cp31*-win_amd64.whl" `
     "C:\tf\dist\jax-0.12.1-win-cuda13\"
 ```
 
@@ -318,7 +322,7 @@ Copy-Item -Force `
 ## Step 6: Install onto Stock PyPI `jax` / `jaxlib` & Verify
 
 > [!CAUTION]
-> Always run Python **outside** `C:\Users\debsuvra\repos\jax` (for example from `C:\tf\tmp`). Running inside the repository root imports the local source tree's `jax/` instead of the installed package.
+> Always run Python **outside** your cloned `jax` repository directory (for example from `C:\tf\tmp`). Running inside the repository root imports the local source tree's `jax/` instead of the installed package.
 
 Both modes below use **unmodified stock PyPI `jax==0.12.1` + `jaxlib==0.12.1`**.
 
@@ -368,7 +372,7 @@ cd C:\tf\tmp
 
 ## Verified RTX 5090 Test & GEMM Benchmark Results
 
-Every build configuration passed all 10 functional checks + 8192 x 8192 GEMM benchmark (`verify_jax_gpu.py`) running on **unmodified stock PyPI `jax==0.12.1` + `jaxlib==0.12.1`**:
+Every build configuration passed all 10 functional checks + 8192 x 8192 GEMM benchmark (`verify_jax_gpu.py`) running on **unmodified stock PyPI `jax==0.12.1` + `jaxlib==0.12.1`** (portable release wheels additionally verified across **Python 3.12.13, 3.13.15, and 3.14.7** in zero-setup `[with-cuda]` mode with `CUDA_PATH`/`CUDNN_PATH` unset):
 1. JIT MatMul accuracy (`FP32` IEEE `HIGHEST`, `TF32` default, `FP16`, `BF16`)
 2. Autodiff (`jax.jit` + `jax.value_and_grad` + `jax.lax.scan`)
 3. PRNG (`threefry2x32` via `_prng.pyd`)
